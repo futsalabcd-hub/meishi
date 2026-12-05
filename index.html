@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="robots" content="noindex">
+<title>名刺</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700;900&display=swap">
+<style>
+/* VOICE: 手渡しされた一枚の名刺。静かで、すぐ使える
+   IDEA: 白い名刺カード。項目ごとにコピーできる
+   PICTURE: 画面上部の大きな名刺
+   COLOUR and TYPE: 生成りの地に白い札、朱の差し色、Zen Kaku Gothic New
+   LAYOUT: 1列。名刺 → 項目ごとの行 → 保存ボタン */
+:root{color-scheme:light dark;--bg:light-dark(#f3efe8,#16120f);--ink:light-dark(#1d1a17,#f1ece4);--sub:light-dark(#6b635a,#a89f94);--card:light-dark(#fff,#221d19);--acc:#d6452b;--line:light-dark(#e3ddd3,#3a332d)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Zen Kaku Gothic New",system-ui,sans-serif;overflow-x:clip}
+[hidden]{display:none!important}
+main{max-width:460px;margin:0 auto;padding:24px 16px 40px;display:grid;gap:16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<main>
+<style>
+.card{background:var(--card);border-radius:18px;padding:26px 24px 22px;box-shadow:0 18px 40px -20px rgba(60,30,10,.5);position:relative;overflow:hidden;animation:in .5s cubic-bezier(.3,.7,.3,1)}
+.card::after{content:"";position:absolute;right:-40px;top:-40px;width:120px;height:120px;border-radius:50%;background:var(--acc);opacity:.12}
+@keyframes in{from{transform:translateY(12px);opacity:0}}
+.lbl{font-size:13px;color:var(--sub)}
+.name{font-size:clamp(28px,8vw,36px);font-weight:900;line-height:1.15;margin:4px 0 14px;overflow-wrap:anywhere}
+.xl{color:var(--acc);font-weight:700;text-decoration:none;font-size:17px;overflow-wrap:anywhere}
+.no:empty{display:none}
+.no{margin-top:10px;text-align:right;font-size:12px;color:var(--sub);font-variant-numeric:tabular-nums}
+</style>
+<section class="card" id="card" hidden>
+  <div class="lbl">お名前</div>
+  <div class="name" id="cName"></div>
+  <a class="xl" id="cX" target="_blank" rel="noopener"></a>
+  <div class="no" id="cNo"></div>
+</section>
+
+<style>
+.rows{background:var(--card);border-radius:14px;border:1px solid var(--line);overflow:hidden}
+.row{display:flex;gap:12px;align-items:center;padding:12px 14px;border-top:1px solid var(--line)}
+.row:first-child{border-top:0}
+.row div{flex:1}
+.row b{display:block;font-size:13px;color:var(--sub);font-weight:400}
+.row span{display:block;overflow-wrap:anywhere}
+.cp{flex:none;min-height:44px;min-width:76px;border-radius:22px;border:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.cp.done{background:var(--acc);border-color:var(--acc);color:#fff}
+.cp:focus-visible,.act:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+</style>
+<section class="rows" id="rows" hidden></section>
+
+<style>
+.acts{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px}
+.act{min-height:52px;border-radius:14px;border:1px solid var(--line);background:var(--card);color:var(--ink);font:inherit;font-weight:700;cursor:pointer;text-decoration:none;display:flex;align-items:center;justify-content:center;text-align:center;padding:6px 10px}
+.act.main{grid-column:1/-1;background:var(--acc);border-color:var(--acc);color:#fff}
+.msg{font-size:13px;color:var(--sub);text-align:center;min-height:1.6em}
+.empty{text-align:center;padding:60px 10px;color:var(--sub)}
+.foot{font-size:12px;color:var(--sub);text-align:center}
+</style>
+<section class="acts" id="acts" hidden>
+  <button class="act main" id="aAll">全部まとめてコピー</button>
+  <button class="act" id="aShare">メモに保存・共有</button>
+  <a class="act" id="aVcf">連絡先に追加</a>
+  <a class="act" id="aMap" target="_blank" rel="noopener">地図で開く</a>
+  <a class="act" id="aX" target="_blank" rel="noopener">Xを開く</a>
+</section>
+<div class="msg" id="msg" aria-live="polite"></div>
+<div class="empty" id="empty" hidden>名刺の中身が見つかりませんでした。<br>QRコードをもう一度読み込んでください。</div>
+<div class="foot" id="foot" hidden>この名刺の中身はQRコードのURLに入っていて、どこにも保存されていません。</div>
+</main>
+
+<script>
+{
+  const $ = id => document.getElementById(id);
+  const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  let data = null;
+
+  function decode(){
+    const m = location.hash.match(/[#&]d=([A-Za-z0-9_-]+)/);
+    if (!m) return null;
+    try {
+      const b = atob(m[1].replace(/-/g,'+').replace(/_/g,'/'));
+      const bytes = Uint8Array.from(b, c => c.charCodeAt(0));
+      const o = JSON.parse(new TextDecoder().decode(bytes));
+      return { n: String(o.n || ''), a: String(o.a || ''), x: String(o.x || '').replace(/^@/, ''), no: String(o.no || '') };
+    } catch (e) { return null; }
+  }
+
+  function say(t){ $('msg').textContent = t; clearTimeout(say.t); say.t = setTimeout(() => $('msg').textContent = '', 2400); }
+
+  async function copy(text, btn){
+    let ok = false;
+    try { await navigator.clipboard.writeText(text); ok = true; } catch (e) {
+      const t = document.createElement('textarea'); t.value = text; t.style.position = 'fixed'; t.style.opacity = '0';
+      document.body.appendChild(t); t.select();
+      try { ok = document.execCommand('copy'); } catch (e2) {}
+      t.remove();
+    }
+    if (ok && btn) { btn.classList.add('done'); btn.textContent = 'コピー済'; setTimeout(() => { btn.classList.remove('done'); btn.textContent = btn.dataset.t; }, 1600); }
+    say(ok ? 'コピーしました' : 'コピーできませんでした。長押しで選んでください');
+  }
+
+  const items = () => [
+    data.n && { k: '名前', v: data.n },
+    data.a && { k: '住所', v: data.a },
+    data.x && { k: 'X', v: '@' + data.x }
+  ].filter(Boolean);
+  const allText = () => items().map(i => `${i.k}：${i.v}`).join('\n');
+
+  function vcf(){
+    const e = s => s.replace(/[\\;,]/g, m => '\\' + m).replace(/\n/g, ' ');
+    const p = data.n.split(/\s+/);
+    return ['BEGIN:VCARD','VERSION:3.0',`N:${e(p[0]||'')};${e(p.slice(1).join(' '))};;;`,`FN:${e(data.n)}`,
+      data.a && `ADR:;;${e(data.a)};;;;`, data.x && `URL:https://x.com/${data.x}`, 'END:VCARD'].filter(Boolean).join('\r\n');
+  }
+
+  function render(){
+    data = decode();
+    const has = !!(data && (data.n || data.a || data.x));
+    for (const id of ['card','rows','acts','foot']) $(id).hidden = !has;
+    $('empty').hidden = has;
+    if (!has) return;
+    document.title = data.n ? `${data.n}の名刺` : '名刺';
+    $('cName').textContent = data.n || '（名前なし）';
+    $('cX').textContent = data.x ? '@' + data.x : '';
+    $('cX').href = data.x ? `https://x.com/${encodeURIComponent(data.x)}` : '#';
+    $('cNo').textContent = data.no;
+    $('rows').innerHTML = items().map((it, i) =>
+      `<div class="row"><div><b>${esc(it.k)}</b><span>${esc(it.v)}</span></div><button class="cp" data-i="${i}" data-t="コピー">コピー</button></div>`).join('');
+    $('aMap').hidden = !data.a;
+    $('aMap').href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(data.a)}`;
+    $('aX').hidden = !data.x;
+    $('aX').href = $('cX').href;
+    const a = $('aVcf');
+    if (a.dataset.url) URL.revokeObjectURL(a.dataset.url);
+    a.dataset.url = URL.createObjectURL(new Blob([vcf()], { type: 'text/vcard' }));
+    a.href = a.dataset.url;
+    a.download = (data.n || 'contact').replace(/[\\/:*?"<>|]/g, '') + '.vcf';
+  }
+
+  $('rows').addEventListener('click', e => {
+    const b = e.target.closest('.cp'); if (!b) return;
+    copy(items()[+b.dataset.i].v, b);
+  });
+  $('aAll').addEventListener('click', e => copy(allText(), null));
+  $('aShare').addEventListener('click', async () => {
+    if (navigator.share) {
+      try { await navigator.share({ title: document.title, text: allText() }); return; }
+      catch (e) { if (e && e.name === 'AbortError') return; }
+    }
+    copy(allText(), null);
+    say('共有が使えない画面なので、コピーしました。メモ帳に貼ってください');
+  });
+  window.addEventListener('hashchange', render);
+  render();
+}
+</script>
+</body>
+</html>
