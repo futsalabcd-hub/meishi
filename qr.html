@@ -1,0 +1,213 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>タップで変わるQR</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700;900&display=swap">
+<style>
+/* VOICE: 手に持つ小さな道具。静かで、タップが気持ちいい
+   IDEA: 受付で渡す番号札。めくるたびに新しい札になる
+   PICTURE: 画面中央の大きなQR札。タップでくるっとめくれる
+   COLOUR and TYPE: 白い札＋朱色の差し色、Zen Kaku Gothic New
+   LAYOUT: 札が主役、下に設定。600px以下は縦積み */
+:root{color-scheme:light dark;--bg:light-dark(#f3efe8,#16120f);--ink:light-dark(#1d1a17,#f1ece4);--sub:light-dark(#6b635a,#a89f94);--card:#fff;--acc:#d6452b;--line:light-dark(#d9d2c7,#3a332d);--field:light-dark(#fff,#221d19)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Zen Kaku Gothic New",system-ui,sans-serif;overflow-x:clip}
+h1{font-size:clamp(26px,4vw,38px);line-height:1.1;margin:0 0 6px;font-weight:900;text-wrap:balance}
+.note{font-size:13px;color:var(--sub)}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+.wrap{max-width:1000px;margin:0 auto;padding:clamp(24px,4vw,56px) max(5vw,16px);display:grid;grid-template-columns:minmax(0,1.1fr) minmax(0,1fr);gap:clamp(24px,4vw,56px);align-items:start}
+.stage{display:flex;flex-direction:column;align-items:center;gap:14px;perspective:900px}
+.tag{width:min(100%,380px);background:var(--card);color:#1d1a17;border-radius:18px;padding:22px 22px 18px;box-shadow:0 1px 0 rgba(0,0,0,.05),0 18px 40px -18px rgba(60,30,10,.45);cursor:pointer;border:0;font:inherit;text-align:center;transition:transform .45s cubic-bezier(.3,.7,.3,1);position:relative}
+.tag:focus-visible{outline:3px solid var(--acc);outline-offset:4px}
+.tag.flip{transform:rotateY(180deg) scale(.96)}
+.tag::before{content:"";position:absolute;top:10px;left:50%;width:46px;height:8px;margin-left:-23px;border-radius:8px;background:var(--bg);box-shadow:inset 0 1px 2px rgba(0,0,0,.15)}
+#qr{display:block;width:100%;aspect-ratio:1;margin-top:12px}
+#qr svg{width:100%;height:100%;display:block}
+.no{display:flex;justify-content:space-between;align-items:baseline;margin-top:10px;font-size:14px;color:#6b635a}
+.no b{font-size:28px;color:var(--acc);font-weight:900;font-variant-numeric:tabular-nums}
+.hint{font-size:14px;color:var(--sub)}
+.peek{width:min(100%,380px);background:var(--field);border:1px solid var(--line);border-radius:12px;padding:10px 14px;font-size:13px;white-space:pre-wrap;word-break:break-all;max-height:150px;overflow:auto}
+.peek-h{width:min(100%,380px);font-size:13px;color:var(--sub);margin-bottom:-8px}
+.pv{width:min(100%,380px);height:640px;border:1px solid var(--line);border-radius:22px;background:var(--bg)}
+[hidden]{display:none!important}
+</style>
+<div class="wrap">
+<section class="stage">
+  <button class="tag" id="tag" aria-label="タップしてQRコードを変える">
+    <div id="qr"></div>
+    <div class="no"><span id="modeLabel">発行番号</span><b id="num">1</b></div>
+  </button>
+  <div class="hint">QRをタップすると新しいコードに変わります</div>
+  <div class="peek-h">今のQRの中身</div>
+  <div class="peek" id="peek"></div>
+  <div class="peek-h" id="pvH">読んだ人が見る名刺ページ</div>
+  <iframe class="pv" id="pv" title="名刺ページのプレビュー"></iframe>
+</section>
+
+<style>
+.panel{display:grid;gap:18px}
+label{display:block;font-weight:700;font-size:14px;margin-bottom:6px}
+input,textarea{width:100%;font:inherit;font-size:16px;padding:11px 13px;border-radius:10px;border:1px solid var(--line);background:var(--field);color:var(--ink)}
+textarea{resize:vertical;min-height:76px}
+input:focus,textarea:focus{outline:2px solid var(--acc);outline-offset:1px;border-color:transparent}
+.modes{display:grid;gap:8px}
+.mode{display:flex;gap:12px;align-items:flex-start;padding:12px 14px;border:1px solid var(--line);border-radius:12px;cursor:pointer;background:var(--field)}
+.mode input{width:20px;height:20px;margin:3px 0 0;accent-color:var(--acc);flex:none}
+.mode b{display:block;font-size:15px}
+.mode span{font-size:13px;color:var(--sub)}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+.btn{min-height:44px;padding:0 18px;border-radius:22px;border:1px solid var(--line);background:transparent;color:var(--ink);font:inherit;font-weight:700;cursor:pointer}
+.btn:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+.chips{display:flex;flex-wrap:wrap;gap:8px;margin-bottom:6px}
+.chip{min-height:44px;padding:0 16px;border-radius:22px;border:1px solid var(--line);background:var(--field);color:var(--ink);font:inherit;font-size:15px;cursor:pointer}
+.chip[aria-checked=true]{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:700}
+.chip:focus-visible{outline:3px solid var(--acc);outline-offset:2px}
+@media(max-width:700px){.wrap{grid-template-columns:minmax(0,1fr)}}
+</style>
+<section class="panel">
+  <div>
+    <h1>タップで変わるQR</h1>
+    <div class="note">名前・住所・Xのアカウントは架空のサンプルです。書き換えると、すぐQRに反映されます。</div>
+  </div>
+  <div><label for="nm">名前</label><input id="nm" autocomplete="off"></div>
+  <div><label for="ad">住所</label><textarea id="ad" autocomplete="off"></textarea></div>
+  <div><label for="xa">Xのアカウント</label><input id="xa" autocomplete="off" placeholder="@から始まるユーザー名"></div>
+  <div>
+    <label id="fmtL">読み込んだときの出方</label>
+    <div class="chips" role="radiogroup" aria-labelledby="fmtL" id="fmts"></div>
+    <div class="note" id="fmtNote"></div>
+  </div>
+  <div id="baseBox" style="display:none"><label for="base">名刺ページの置き場所（URL）</label><input id="base" autocomplete="off" inputmode="url"><div class="note">GitHub Pagesに置いた名刺ページのURLです。ふだんは触らなくて大丈夫です。</div></div>
+  <div class="modes" role="radiogroup" aria-label="タップしたときの変わり方">
+    <label class="mode"><input type="radio" name="m" value="issue" checked><div><b>毎回新しい番号で発行</b><span>名前と住所は同じまま、発行番号と時刻が変わるのでコードの模様が毎回変わります（受付の番号札のような使い方）</span></div></label>
+    <label class="mode"><input type="radio" name="m" value="cycle"><div><b>中身を順番に切り替え</b><span>名前 → 住所 → X → まとめて（上で選んだ出方）の順に、タップごとに中身が変わります</span></div></label>
+  </div>
+  <div class="row"><button class="btn" id="reset">番号を1に戻す</button></div>
+</section>
+</div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcode-generator/1.4.4/qrcode.min.js"></script>
+<script>
+{
+  const $ = id => document.getElementById(id);
+  const nm = $('nm'), ad = $('ad'), xa = $('xa'), tag = $('tag');
+  const store = {
+    get(k){ try { return localStorage.getItem(k); } catch(e){ return null; } },
+    set(k,v){ try { localStorage.setItem(k,v); } catch(e){} }
+  };
+  nm.value = store.get('qrtap-nm') ?? '山田 花子';
+  ad.value = store.get('qrtap-ad') ?? '〒100-0001 東京都千代田区千代田1-1 サンプルハイツ101';
+  xa.value = store.get('qrtap-xa') ?? '@hanako_qr_sample';
+  let n = 1;
+  const cycleNames = ['名前', '住所', 'X', 'まとめて'];
+  const handle = () => xa.value.trim().replace(/^@/, '');
+  const xUrl = () => handle() ? `https://x.com/${handle()}` : '';
+  const mode = () => document.querySelector('input[name=m]:checked').value;
+  const pad = x => String(x).padStart(2,'0');
+  const now = () => { const d = new Date(); return `${d.getFullYear()}/${pad(d.getMonth()+1)}/${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`; };
+  const esc = s => s.replace(/[\\;,]/g, m => '\\' + m).replace(/\n/g, ' ');
+
+  function vcard(extra){
+    const name = nm.value.trim(), addr = ad.value.trim();
+    const parts = name.split(/\s+/);
+    return ['BEGIN:VCARD','VERSION:3.0',
+      `N:${esc(parts[0]||'')};${esc(parts.slice(1).join(' '))};;;`,
+      `FN:${esc(name)}`,
+      `ADR:;;${esc(addr)};;;;`,
+      xUrl() ? `URL:${xUrl()}` : null,
+      extra ? `NOTE:${esc(extra)}` : null,
+      'END:VCARD'].filter(Boolean).join('\n');
+  }
+
+  const base = $('base');
+  base.value = new URL('./', location.href).href;
+  const b64u = s => btoa(unescape(encodeURIComponent(s))).replace(/\+/g,'-').replace(/\//g,'_').replace(/=+$/,'');
+  const cardHash = no => '#d=' + b64u(JSON.stringify({ n: nm.value.trim(), a: ad.value.trim().replace(/\n/g,' '), x: handle(), ...(no ? { no } : {}) }));
+  const FMTS = [
+    {id:'card', name:'名刺ページ', note:'読むと名刺のページが開きます。項目ごとのコピー、メモに保存、連絡先に追加、地図をページのボタンで選べます。'},
+    {id:'text', name:'文字（項目つき）', note:'「名前：〜」のように1行ずつ文字で出ます。連絡先に入れずに、そのままコピーできます。'},
+    {id:'plain', name:'文字（中身だけ）', note:'名前・住所・Xを改行で並べただけの文字です。フォームに1行ずつ貼りたいとき向き。'},
+    {id:'csv', name:'表計算用（カンマ区切り）', note:'1行のカンマ区切りで出ます。Googleスプレッドシートに貼ると、名前・住所・Xが別々のセルに入ります。'},
+    {id:'map', name:'地図で開く', note:'住所でGoogleマップを開くリンクになります（名前とXは入りません）。'},
+    {id:'vcard', name:'連絡先', note:'読み込むと「連絡先に追加」になります。電話帳にまとめて入れたいとき向き。'}
+  ];
+  let fmt = store.get('qrtap-fmt2') || 'card';
+  if (!FMTS.some(f => f.id === fmt)) fmt = 'card';
+  const csvCell = s => /[",\n]/.test(s) ? `"${s.replace(/"/g,'""')}"` : s;
+
+  function bundle(extra){
+    const name = nm.value.trim(), addr = ad.value.trim().replace(/\n/g, ' '), x = handle() ? '@' + handle() : '';
+    if (fmt === 'card') return base.value.trim().replace(/#.*$/, '') + cardHash(extra);
+    if (fmt === 'vcard') return vcard(extra);
+    if (fmt === 'map') return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(addr)}`;
+    if (fmt === 'csv') return [name, addr, x, extra].filter((v, i) => i < 3 || v).map(csvCell).join(',');
+    if (fmt === 'plain') return [name, addr, x, extra].filter(Boolean).join('\n');
+    return [name && `名前：${name}`, addr && `住所：${addr}`, x && `X：${x}`, extra].filter(Boolean).join('\n');
+  }
+
+  function content(){
+    if (mode() === 'issue') return bundle(fmt === 'map' ? '' : fmt === 'card' ? `No.${n} ${now()}` : `発行No.${n} ${now()}`);
+    const k = (n - 1) % 4;
+    if (k === 0) return nm.value.trim();
+    if (k === 1) return ad.value.trim();
+    if (k === 2) return xUrl();
+    return bundle('');
+  }
+
+  function drawFmts(){
+    $('fmts').innerHTML = FMTS.map(f => `<button class="chip" role="radio" data-f="${f.id}" aria-checked="${f.id === fmt}">${f.name}</button>`).join('');
+    $('fmtNote').textContent = FMTS.find(f => f.id === fmt).note;
+  }
+  $('fmts').addEventListener('click', e => {
+    const b = e.target.closest('[data-f]'); if (!b) return;
+    fmt = b.dataset.f; store.set('qrtap-fmt2', fmt); drawFmts(); render();
+  });
+  drawFmts();
+
+  function render(){
+    const text = content() || ' ';
+    const qr = qrcode(0, 'M');
+    qr.addData(unescape(encodeURIComponent(text)), 'Byte');
+    qr.make();
+    const c = qr.getModuleCount(), q = 2, size = c + q * 2;
+    let d = '';
+    for (let r = 0; r < c; r++) for (let x = 0; x < c; x++) if (qr.isDark(r, x)) d += `M${x+q} ${r+q}h1v1h-1z`;
+    $('qr').innerHTML = `<svg viewBox="0 0 ${size} ${size}" shape-rendering="crispEdges"><rect width="${size}" height="${size}" fill="#fff"/><path d="${d}" fill="#1d1a17"/></svg>`;
+    $('peek').textContent = text;
+    const isCard = fmt === 'card';
+    $('baseBox').hidden = !isCard;
+    $('pv').hidden = $('pvH').hidden = !isCard;
+    if (isCard) {
+      const h = text.startsWith('http') && text.includes('#d=') ? text.slice(text.indexOf('#d=')) : cardHash('');
+      const src = 'index.html' + h;
+      if ($('pv').getAttribute('src') !== src) $('pv').setAttribute('src', src);
+    }
+    if (mode() === 'issue') { $('modeLabel').textContent = '発行番号'; $('num').textContent = n; }
+    else { $('modeLabel').textContent = '中身'; $('num').textContent = cycleNames[(n - 1) % 4]; }
+  }
+
+  let busy = false;
+  tag.addEventListener('click', () => {
+    if (busy) return; busy = true;
+    tag.classList.add('flip');
+    setTimeout(() => { n++; render(); tag.classList.remove('flip'); busy = false; }, 220);
+  });
+  nm.addEventListener('input', () => { store.set('qrtap-nm', nm.value); render(); });
+  ad.addEventListener('input', () => { store.set('qrtap-ad', ad.value); render(); });
+  xa.addEventListener('input', () => { store.set('qrtap-xa', xa.value); render(); });
+  document.querySelectorAll('input[name=m]').forEach(r => r.addEventListener('change', () => { n = 1; render(); }));
+  $('reset').addEventListener('click', () => { n = 1; render(); });
+
+  if (window.qrcode) render();
+  else $('peek').textContent = 'QRの部品を読み込めませんでした。再読み込みしてください。';
+}
+</script>
+</body>
+</html>
